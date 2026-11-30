@@ -1640,7 +1640,7 @@ app.get("/api/bills", async (request, response) => {
       LEFT JOIN [dbo].[Customer] AS customer_details
         ON customer_details.[CustomerID] = COALESCE(af.[CustomerID], bills.[CustomerID])
       ${filter}
-      ORDER BY [BillDate] DESC, [ID] DESC
+      ORDER BY [ID] DESC
     `);
     return response.json(result.recordset);
   } catch (error) {
