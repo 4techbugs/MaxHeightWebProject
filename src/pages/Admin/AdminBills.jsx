@@ -56,10 +56,11 @@ function mapBill(bill, billRates = {}) {
   const arrears = number(value(bill, "PreviousBalance", "PriviousBalance"));
   const interest = number(value(bill, "penalty", "Penalty"));
   const savedOther = number(value(bill, "OtherCharge"));
-  const total = firstAmount(bill, "TotalPaidAmount", "ChargeAmount");
+  const rawTotal = firstAmount(bill, "TotalPaidAmount", "ChargeAmount");
+  const total = Math.round(rawTotal);
   // Older records stored only the final total. Keep the printed charge rows reconciled.
-  const other = savedOther || Math.max(0, total - gridCharge - dgCharge - fixed - ctDtRent - arrears - interest);
-  const chargesTotal = Math.max(0, total - arrears);
+  const other = savedOther || Math.max(0, rawTotal - gridCharge - dgCharge - fixed - ctDtRent - arrears - interest);
+  const chargesTotal = Math.max(0, rawTotal - arrears);
   const billDate = value(bill, "BillDate");
   return {
     id: value(bill, "ID", "Id"), receipt: billDisplayNo(value(bill, "ReceiptID") || value(bill, "ID", "Id"), billDate),

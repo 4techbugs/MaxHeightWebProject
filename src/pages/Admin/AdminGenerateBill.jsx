@@ -181,7 +181,7 @@ function AdminGenerateBill() {
   const ctDtRent = masterAmount("CT/DT Rent");
   const dutyCharges = values.grid * masterAmount("Duty");
   const masterCharges = fuelSearchCharges + ctDtRent + dutyCharges;
-  const total = slabAmounts.rateAmount + slabAmounts.chargeAmount + values.arrears + values.penalty - values.discount + dgAmount + fixedCharges + masterCharges;
+  const total = Math.round(slabAmounts.rateAmount + slabAmounts.chargeAmount + values.arrears + values.penalty - values.discount + dgAmount + fixedCharges + masterCharges);
   const monthlyFlatOptionSections = chunkOptions(monthlyFlatOptions);
   const flatOptionSections = chunkOptions(flatOptions);
   const monthlyCalculations = monthlyRows.map((row) => {
@@ -199,7 +199,7 @@ function AdminGenerateBill() {
       dgAmount: monthlyDgAmount,
       fuel,
       duty,
-      total: slab.rateAmount + slab.chargeAmount + monthlyDgAmount + fuel + ctDtRent + duty + fixedCharges + arrears + penalty - discount,
+      total: Math.round(slab.rateAmount + slab.chargeAmount + monthlyDgAmount + fuel + ctDtRent + duty + fixedCharges + arrears + penalty - discount),
     };
   });
 
@@ -225,7 +225,7 @@ function AdminGenerateBill() {
       setEditingStatus(String(first("Status") || "Pending").trim());
       setForm({
         ...empty,
-        flat: flat?.UnitNo || first("FlatID"), meter: first("MeterNumber", "MeeterNumber"), customerName: first("CustomerName"),
+        flat: flat?.UnitNo || first("FlatID"), flatId: first("FlatID"), meter: first("MeterNumber", "MeeterNumber"), customerName: first("CustomerName"),
         load: sanctionedLoadForFlat(flat?.UnitNo || first("FlatID"), first("Load")),
         grid: first("Unit"), gd: first("DGUnit"), arrears: first("PreviousBalance", "PriviousBalance"), penalty: first("penalty", "Penalty"), discount: first("Discount"),
         fromDate: dateValue(first("FromDate")), toDate: dateValue(first("ToDate")), billDate: dateValue(first("BillDate")), dueDate: dateValue(first("DueDate")),
@@ -315,6 +315,7 @@ function AdminGenerateBill() {
     setForm((current) => ({
       ...current,
       flat: flat.UnitNo,
+      flatId: flat.AssignFlatID,
       meter: flatMeter,
       customerName: flatCustomerName,
       load: flatLoad,
@@ -519,7 +520,7 @@ function AdminGenerateBill() {
       for (const row of rowsToSave) {
         const calculation = monthlyCalculations.find((item, index) => monthlyRows[index].id === row.id);
         const payload = {
-          flat: row.flat, meter: row.meter, customerName: row.customerName, load: row.load,
+          flat: row.flat, flatId: row.flatId, meter: row.meter, customerName: row.customerName, load: row.load,
           address: row.address, grid: Number(row.grid) || 0, gd: Number(row.gd) || 0,
           arrears: Number(row.arrears) || 0, charge: calculation.chargeAmount, rateAmount: calculation.rateAmount,
           dgCharge: calculation.dgAmount, dgAmount: calculation.dgAmount,
@@ -557,6 +558,7 @@ function AdminGenerateBill() {
     }
     const payload = {
       flat: form.flat,
+      flatId: form.flatId,
       meter: form.meter,
       grid: form.grid,
       gd: form.gd,

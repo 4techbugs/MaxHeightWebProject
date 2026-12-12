@@ -282,12 +282,13 @@ async function calculateBillArrears(pool, flatId, billDate, excludedBillId = nul
         FROM [dbo].[tb_Payment]
         WHERE TRY_CONVERT(INT, [FlatID]) = @flatId
           AND LTRIM(RTRIM(COALESCE([Status], ''))) = 'Active'
-          AND (opening_bill.[OpeningBillDate] IS NULL OR [ReceiptDate] >= opening_bill.[OpeningBillDate])
           AND [ReceiptDate] < DATEADD(DAY, 1, @billDate)
       ) AS payment_totals
     `);
   const priorBalance = result.recordset[0];
-  if (Number(priorBalance?.BillCount) <= 0 && priorBalance?.LegacyOpeningBalance == null) return null;
+  if (Number(priorBalance?.BillCount) <= 0
+    && priorBalance?.LegacyOpeningBalance == null
+    && Number(priorBalance?.PaidAmount || 0) === 0) return null;
   return calculateArrears(
     priorBalance.OpeningBalance,
     priorBalance.BilledCharges,
@@ -682,6 +683,8 @@ app.post("/api/admin/users", async (request, response) => {
 app.post("/api/admin/customers", async (request, response) => {
   const customerName = String(request.body?.customerName || "").trim();
   const address = String(request.body?.address || "").trim();
+  const soWoDo = String(request.body?.soWoDo || "").trim();
+  const emailID = String(request.body?.emailID || "").trim();
   const contactNo = String(request.body?.contactNo || "").trim();
   const mobile = String(request.body?.mobile || contactNo).trim();
   const dob = String(request.body?.dob || "").trim();
@@ -699,7 +702,23 @@ app.post("/api/admin/customers", async (request, response) => {
     const columns = new Map(columnsResult.recordset.map((row) => [row.column_name, row.data_type]));
     if (!columns.has("CustomerName")) return response.status(503).json({ message: "Customer table is missing the CustomerName column." });
 
-    const insertMap = { CustomerName: customerName, Address: address, ContactNo: contactNo, Mobile: mobile, DOB: dob, Status: "Active" };
+    const insertMap = {
+      CustomerName: customerName, Address: address, SoWoDo: soWoDo, EmailID: emailID,
+      ContactNo: contactNo, Mobile: mobile, DOB: dob,
+      Nationality: String(request.body?.nationality || "").trim(),
+      Occupation: String(request.body?.occupation || "").trim(),
+      PanNo: String(request.body?.panNo || "").trim(),
+      VoterID: String(request.body?.voterID || "").trim(),
+      AadharCardNo: String(request.body?.aadharCardNo || "").trim(),
+      OtherIDProof: String(request.body?.otherIDProof || "").trim(),
+      OtherAddressProof: String(request.body?.otherAddressProof || "").trim(),
+      MartialStatus: String(request.body?.martialStatus || "").trim(),
+      ResdentialStatus: String(request.body?.resdentialStatus || "").trim(),
+      PassportNo: String(request.body?.passportNo || "").trim(),
+      PlanType: String(request.body?.planType || "").trim(),
+      Pincode: String(request.body?.pincode || "").trim(),
+      Status: "Active",
+    };
     const insertColumns = Object.keys(insertMap).filter((column) => columns.has(column));
     if (columns.has("ProjectID")) {
       const projectResult = await pool.request().query("SELECT TOP (1) [ProjectID] FROM [dbo].[Customer] WHERE [ProjectID] IS NOT NULL ORDER BY [CustomerID] DESC");
@@ -1198,7 +1217,7 @@ app.get("/api/assigned-flats", async (request, response) => {
           FROM [dbo].[tb_Payment]
           WHERE TRY_CONVERT(INT, [FlatID]) = [AssignFlat].[AssignFlatID]
             AND LTRIM(RTRIM(COALESCE([Status], ''))) = 'Active'
-            AND [ReceiptDate] >= first_bill.[OpeningBillDate]
+            AND (first_bill.[OpeningBillDate] IS NULL OR [ReceiptDate] >= first_bill.[OpeningBillDate])
             AND (@billDate IS NULL OR [ReceiptDate] < DATEADD(DAY, 1, @billDate))
         ) AS payment_balance
         OUTER APPLY (
@@ -1210,16 +1229,11 @@ app.get("/api/assigned-flats", async (request, response) => {
         OUTER APPLY (
           SELECT CASE
             WHEN bill_balance.[BillCount] > 0 THEN
-              CASE
-                WHEN COALESCE(first_bill.[OpeningBalance], 0)
-                  + COALESCE(bill_balance.[BilledCharges], 0)
-                  - COALESCE(payment_balance.[PaidAmount], 0) > 0
-                THEN COALESCE(first_bill.[OpeningBalance], 0)
-                  + COALESCE(bill_balance.[BilledCharges], 0)
-                  - COALESCE(payment_balance.[PaidAmount], 0)
-                ELSE 0
-              END
+              COALESCE(first_bill.[OpeningBalance], 0)
+                + COALESCE(bill_balance.[BilledCharges], 0)
+                - COALESCE(payment_balance.[PaidAmount], 0)
             ELSE COALESCE(balance_details.[Amount], 0)
+              - COALESCE(payment_balance.[PaidAmount], 0)
           END AS [Amount]
         ) AS outstanding_details
         OUTER APPLY (
@@ -1497,16 +1511,33 @@ app.post("/api/bills", async (request, response) => {
       IF NOT EXISTS (SELECT 1 FROM [dbo].[tb_BillReceiptCounter] WITH (UPDLOCK, HOLDLOCK) WHERE [CounterID] = 1)
         INSERT INTO [dbo].[tb_BillReceiptCounter] ([CounterID], [NextValue]) VALUES (1, 1);
     `);
-    let databaseFlatId = payload.FlatID;
+      let databaseFlatId = payload.AssignFlatID || payload.FlatID;
     let databaseCustomerId = payload.CustomerID;
-    if (!/^\d+$/.test(String(payload.FlatID))) {
+      if (payload.AssignFlatID) {
+        const assignedFlat = await pool.request()
+          .input("assignFlatId", sql.Int, payload.AssignFlatID)
+          .input("unitNo", sql.NVarChar(50), payload.FlatID)
+          .query(`
+            SELECT TOP (1) [AssignFlatID], [CustomerID]
+            FROM [dbo].[AssignFlat]
+            WHERE [AssignFlatID] = @assignFlatId AND [UnitNo] = @unitNo
+          `);
+        if (!assignedFlat.recordset.length) {
+          return response.status(400).json({ message: "Selected flat assignment was not found." });
+        }
+        databaseFlatId = assignedFlat.recordset[0].AssignFlatID;
+        databaseCustomerId = assignedFlat.recordset[0].CustomerID || databaseCustomerId;
+      } else if (!/^\d+$/.test(String(payload.FlatID))) {
       const assignedFlat = await pool.request()
         .input("unitNo", sql.NVarChar(50), payload.FlatID)
+          .input("customerName", sql.NVarChar(255), payload.CustomerName)
         .query(`
-          SELECT TOP (1) [AssignFlatID], [CustomerID]
-          FROM [dbo].[AssignFlat]
-          WHERE [UnitNo] = @unitNo
-          ORDER BY [AssignFlatID]
+            SELECT TOP (1) af.[AssignFlatID], af.[CustomerID]
+            FROM [dbo].[AssignFlat] AS af
+            LEFT JOIN [dbo].[Customer] AS c ON c.[CustomerID] = af.[CustomerID]
+            WHERE af.[UnitNo] = @unitNo
+            ORDER BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(c.[CustomerName], '')))) = UPPER(LTRIM(RTRIM(@customerName))) THEN 0 ELSE 1 END,
+              af.[AssignFlatID]
         `);
       if (!assignedFlat.recordset.length) {
         return response.status(400).json({ message: "Selected flat number was not found." });
@@ -1748,7 +1779,16 @@ app.get("/api/bills", async (request, response) => {
       LEFT JOIN [dbo].[AssignFlat] AS af
         ON CONVERT(NVARCHAR(50), af.[AssignFlatID]) = CONVERT(NVARCHAR(50), bills.[FlatID])
       LEFT JOIN [dbo].[Customer] AS customer_details
-        ON customer_details.[CustomerID] = COALESCE(af.[CustomerID], bills.[CustomerID])
+          ON customer_details.[CustomerID] = COALESCE(
+            (
+              SELECT TOP (1) matching_customer.[CustomerID]
+              FROM [dbo].[Customer] AS matching_customer
+              WHERE UPPER(LTRIM(RTRIM(matching_customer.[CustomerName]))) = UPPER(LTRIM(RTRIM(bills.[CustomerName])))
+              ORDER BY CASE WHEN matching_customer.[CustomerID] = bills.[CustomerID] THEN 0 ELSE 1 END,
+                matching_customer.[CustomerID] DESC
+            ),
+            bills.[CustomerID], af.[CustomerID]
+          )
       ${filter}
       ORDER BY [BillDate] DESC, [ID] DESC
     `);

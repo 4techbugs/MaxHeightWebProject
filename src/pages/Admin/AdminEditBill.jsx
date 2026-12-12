@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { CalendarDays, FilePenLine, RefreshCw, Save } from "lucide-react";
 
 const emptyForm = {
@@ -33,7 +32,6 @@ function formFromBill(bill, flat) {
 }
 
 function AdminEditBill() {
-  const navigate = useNavigate();
   const [flats, setFlats] = useState([]);
   const [selectedFlat, setSelectedFlat] = useState(null);
   const [bills, setBills] = useState([]);
@@ -46,7 +44,7 @@ function AdminEditBill() {
   const [error, setError] = useState("");
   const editFormRef = useRef(null);
 
-  const total = useMemo(() => number(form.rateAmount) + number(form.charge) + number(form.dgCharge) + number(form.fixedCharge) + number(form.other) + number(form.arrears) + number(form.penalty) - number(form.discount), [form]);
+  const total = useMemo(() => Math.round(number(form.rateAmount) + number(form.charge) + number(form.dgCharge) + number(form.fixedCharge) + number(form.other) + number(form.arrears) + number(form.penalty) - number(form.discount)), [form]);
   const set = (field) => (event) => { setForm((current) => ({ ...current, [field]: event.target.value })); setMessage(""); setError(""); };
 
   const loadFlats = async () => {
@@ -77,7 +75,7 @@ function AdminEditBill() {
   const openBill = (bill) => {
     const editContext = { bill, flat: selectedFlat };
     sessionStorage.setItem("powerpay-edit-bill", JSON.stringify(editContext));
-    navigate("/admin/generate-bill", { state: { editBill: bill, editFlat: selectedFlat } });
+    window.open(`${window.location.origin}/admin/generate-bill`, "_blank");
   };
 
   useEffect(() => {

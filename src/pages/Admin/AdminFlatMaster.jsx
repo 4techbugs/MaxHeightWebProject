@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Building2, Download, Pencil, Plus, RefreshCw, Search, UserPlus, Upload, X } from "lucide-react";
+import { ArrowRightLeft, Building2, Download, Pencil, Plus, RefreshCw, Search, UserPlus, Upload, X } from "lucide-react";
 
 const initialForm = { customerId: "", unitNo: "", flatDetailId: "", floorNo: "", blockId: "", flatAmount: "", additionalAmount: "", arrears: "", bookingDate: new Date().toISOString().slice(0, 10), status: "Active" };
+const emptyCustomerForm = { customerName: "", address: "", soWoDo: "", emailID: "", contactNo: "", mobile: "", dob: "", nationality: "", occupation: "", panNo: "", voterID: "", aadharCardNo: "", otherIDProof: "", otherAddressProof: "", martialStatus: "", resdentialStatus: "", passportNo: "", planType: "", pincode: "" };
 const money = (value) => `Rs. ${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dateText = (value) => value ? new Date(value).toLocaleDateString("en-IN") : "-";
 const dateInputValue = (value) => value ? String(value).slice(0, 10) : "";
@@ -37,10 +38,11 @@ function AdminFlatMaster() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingFlatId, setEditingFlatId] = useState(null);
+  const [transferringOwnership, setTransferringOwnership] = useState(false);
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const [processingWorkbook, setProcessingWorkbook] = useState(false);
-  const [customerForm, setCustomerForm] = useState({ customerName: "", address: "", contactNo: "", mobile: "", dob: "" });
+  const [customerForm, setCustomerForm] = useState(emptyCustomerForm);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [workbookMessage, setWorkbookMessage] = useState("");
@@ -80,16 +82,18 @@ function AdminFlatMaster() {
   }, [search]);
 
   const set = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+  const setCustomer = (field) => (event) => setCustomerForm((current) => ({ ...current, [field]: event.target.value }));
   const selectedDetail = flatDetails.find((detail) => String(detail.FlatDetailID) === String(form.flatDetailId));
   const customerLabel = (customer) => `${customer.CustomerName || "Unnamed"} · ${customer.CustomerNo || customer.CustomerID}`;
   const detailLabel = (detail) => `Block ${detail.BlockID} · Floor ${detail.FloorNo} · ${detail.FlatTypeName || "Flat type"}${detail.FlatView ? ` · ${detail.FlatView}` : ""}`;
   const clearAssignmentForm = () => {
-    setForm(initialForm); setEditingFlatId(null); setCustomerQuery(""); setFlatDetailQuery(""); setCustomerAddress(""); setCustomerMobile("");
+    setForm(initialForm); setEditingFlatId(null); setTransferringOwnership(false); setCustomerQuery(""); setFlatDetailQuery(""); setCustomerAddress(""); setCustomerMobile("");
   };
   const editFlat = (flat) => {
     const customer = customers.find((item) => String(item.CustomerID) === String(flat.CustomerID));
     const detail = flatDetails.find((item) => String(item.FlatDetailID) === String(flat.FlatDetailID));
     setEditingFlatId(flat.AssignFlatID);
+    setTransferringOwnership(false);
     setForm({
       customerId: String(flat.CustomerID || ""),
       unitNo: flat.UnitNo || "",
@@ -108,6 +112,10 @@ function AdminFlatMaster() {
     setFlatDetailQuery(detail ? detailLabel(detail) : `Block ${flat.BlockID ?? "-"} · Floor ${flat.FloorNo ?? "-"} · ${flat.FlatTypeName || "Flat type"}${flat.FlatView ? ` · ${flat.FlatView}` : ""}`);
     setMessage(""); setError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const transferOwnership = (flat) => {
+    editFlat(flat);
+    setTransferringOwnership(true);
   };
   const findCustomer = (query) => {
     const normalizedQuery = String(query || "").trim().toLowerCase();
@@ -139,8 +147,11 @@ function AdminFlatMaster() {
       });
       await readApiResponse(response, editingFlatId ? "Unable to update flat." : "Unable to assign flat.");
       const wasEditing = Boolean(editingFlatId);
+      const wasTransfer = transferringOwnership;
       clearAssignmentForm();
-      setMessage(wasEditing ? "Flat updated successfully." : "Flat assigned to customer successfully.");
+      setMessage(wasTransfer
+        ? "Ownership transferred. Previous bills and payment records remain in history."
+        : wasEditing ? "Flat updated successfully." : "Flat assigned to customer successfully.");
       await loadFlats(search);
     } catch (saveError) { setError(saveError.message); } finally { setSaving(false); }
   };
@@ -156,7 +167,7 @@ function AdminFlatMaster() {
       setCustomerAddress(customer.Address || "");
       setCustomerMobile(customer.Mobile || customer.ContactNo || "");
       setForm((current) => ({ ...current, customerId: String(customer.CustomerID) }));
-      setCustomerForm({ customerName: "", address: "", contactNo: "", mobile: "", dob: "" });
+      setCustomerForm(emptyCustomerForm);
       setCustomerDialogOpen(false);
       setMessage("Customer created and selected successfully.");
     } catch (saveError) { setError(saveError.message); } finally { setCreatingCustomer(false); }
@@ -236,7 +247,8 @@ function AdminFlatMaster() {
 
   return <div className="eb-admin-users">
     <section className="eb-admin-table">
-      <div className="eb-admin-table-head"><div><h2>{editingFlatId ? "Edit flat assignment" : "Assign flat to customer"}</h2><p>{editingFlatId ? "Update the selected flat's customer and property details." : "Create an assignment in AssignFlat with the selected customer and property details."}</p></div><Building2 size={20} /></div>
+      <div className="eb-admin-table-head"><div><h2>{transferringOwnership ? "Transfer flat ownership" : editingFlatId ? "Edit flat assignment" : "Assign flat to customer"}</h2><p>{transferringOwnership ? "Select or create the new owner. Past bills and payments stay linked to the previous customer." : editingFlatId ? "Update the selected flat's customer and property details." : "Create an assignment in AssignFlat with the selected customer and property details."}</p></div><Building2 size={20} /></div>
+      {transferringOwnership && <div className="eb-admin-user-message">Flat {form.unitNo}: choose the new owner below. The current flat arrears remain with this flat unless you update the arrears field.</div>}
       <form className="eb-master-form" onSubmit={handleSubmit}>
         <label>Customer<div className="eb-master-customer-input"><input list="flat-master-customers" value={customerQuery} onChange={selectCustomer} placeholder="Type customer name or number" required /><button className="eb-master-inline-action" type="button" onClick={() => setCustomerDialogOpen(true)} title="Create new customer"><UserPlus size={16} /></button></div><datalist id="flat-master-customers">{customers.map((customer) => <option key={customer.CustomerID} value={customerLabel(customer)} />)}</datalist></label>
         <label>Customer address<input value={customerAddress} readOnly placeholder="Auto-filled from customer" /></label>
@@ -250,17 +262,37 @@ function AdminFlatMaster() {
         <label>Arrears<input type="number" min="0" step="0.01" value={form.arrears} onChange={set("arrears")} placeholder="0.00" /></label>
         <label>Booking date<input type="date" value={form.bookingDate} onChange={set("bookingDate")} required /></label>
         <label>Status<select value={form.status} onChange={set("status")}><option>Active</option><option>Booked</option><option>Transferred</option><option>Inactive</option></select></label>
-        <div className="eb-flat-form-actions"><button className="eb-btn eb-btn-primary" type="submit" disabled={saving}><Plus size={16} />{saving ? "Saving..." : editingFlatId ? "Save changes" : "Assign flat"}</button>{editingFlatId && <button className="eb-btn eb-btn-light" type="button" onClick={clearAssignmentForm} disabled={saving}>Cancel</button>}</div>
+        <div className="eb-flat-form-actions"><button className="eb-btn eb-btn-primary" type="submit" disabled={saving}><Plus size={16} />{saving ? "Saving..." : transferringOwnership ? "Transfer ownership" : editingFlatId ? "Save changes" : "Assign flat"}</button>{editingFlatId && <button className="eb-btn eb-btn-light" type="button" onClick={clearAssignmentForm} disabled={saving}>Cancel</button>}</div>
       </form>
       {selectedDetail && <div className="eb-admin-user-message">Type: {selectedDetail.FlatTypeName || "-"} · Area: {selectedDetail.Area || "-"} · View: {selectedDetail.FlatView || "-"}</div>}
       {message && <div className="eb-admin-user-message eb-admin-user-success">{message}</div>}{error && <div className="eb-admin-user-message eb-admin-user-error">{error}</div>}
     </section>
-    {customerDialogOpen && <div className="eb-master-modal-backdrop" role="presentation"><form className="eb-master-modal" onSubmit={createCustomer}><div className="eb-admin-table-head"><div><h2>Create customer</h2><p>Add this customer to the Customer table and use them for this flat.</p></div><button className="eb-admin-refresh" type="button" onClick={() => setCustomerDialogOpen(false)} title="Close"><X size={18} /></button></div><div className="eb-master-modal-fields"><label>Customer name<input value={customerForm.customerName} onChange={(event) => setCustomerForm((current) => ({ ...current, customerName: event.target.value }))} placeholder="Full name" required autoFocus /></label><label>Address<input value={customerForm.address} onChange={(event) => setCustomerForm((current) => ({ ...current, address: event.target.value }))} placeholder="Customer address" /></label><label>Contact number<input value={customerForm.contactNo} onChange={(event) => setCustomerForm((current) => ({ ...current, contactNo: event.target.value }))} placeholder="Contact number" /></label><label>Mobile number<input value={customerForm.mobile} onChange={(event) => setCustomerForm((current) => ({ ...current, mobile: event.target.value }))} placeholder="Mobile number" /></label><label>Date of birth<input type="date" value={customerForm.dob} onChange={(event) => setCustomerForm((current) => ({ ...current, dob: event.target.value }))} required /></label></div><div className="eb-master-modal-actions"><button className="eb-btn eb-btn-light" type="button" onClick={() => setCustomerDialogOpen(false)}>Cancel</button><button className="eb-btn eb-btn-primary" type="submit" disabled={creatingCustomer}><Plus size={16} />{creatingCustomer ? "Creating..." : "Create customer"}</button></div></form></div>}
+    {customerDialogOpen && <div className="eb-master-modal-backdrop" role="presentation"><form className="eb-master-modal" onSubmit={createCustomer}><div className="eb-admin-table-head"><div><h2>Create new owner</h2><p>The new owner will get a new CustomerID and CustomerNo; the previous customer's bills and profile stay in history.</p></div><button className="eb-admin-refresh" type="button" onClick={() => setCustomerDialogOpen(false)} title="Close"><X size={18} /></button></div><div className="eb-master-modal-fields">
+      <label>Customer name<input value={customerForm.customerName} onChange={setCustomer("customerName")} placeholder="Full name" required autoFocus /></label>
+      <label>Father / husband / wife name<input value={customerForm.soWoDo} onChange={setCustomer("soWoDo")} /></label>
+      <label>Address<input value={customerForm.address} onChange={setCustomer("address")} placeholder="Customer address" /></label>
+      <label>Email<input type="email" value={customerForm.emailID} onChange={setCustomer("emailID")} /></label>
+      <label>Contact number<input value={customerForm.contactNo} onChange={setCustomer("contactNo")} /></label>
+      <label>Mobile number<input value={customerForm.mobile} onChange={setCustomer("mobile")} /></label>
+      <label>Date of birth<input type="date" value={customerForm.dob} onChange={setCustomer("dob")} required /></label>
+      <label>Nationality<input value={customerForm.nationality} onChange={setCustomer("nationality")} /></label>
+      <label>Occupation<input value={customerForm.occupation} onChange={setCustomer("occupation")} /></label>
+      <label>PAN number<input value={customerForm.panNo} onChange={setCustomer("panNo")} /></label>
+      <label>Voter ID<input value={customerForm.voterID} onChange={setCustomer("voterID")} /></label>
+      <label>Aadhaar number<input value={customerForm.aadharCardNo} onChange={setCustomer("aadharCardNo")} /></label>
+      <label>Other ID proof<input value={customerForm.otherIDProof} onChange={setCustomer("otherIDProof")} /></label>
+      <label>Other address proof<input value={customerForm.otherAddressProof} onChange={setCustomer("otherAddressProof")} /></label>
+      <label>Marital status<input value={customerForm.martialStatus} onChange={setCustomer("martialStatus")} /></label>
+      <label>Residential status<input value={customerForm.resdentialStatus} onChange={setCustomer("resdentialStatus")} /></label>
+      <label>Passport number<input value={customerForm.passportNo} onChange={setCustomer("passportNo")} /></label>
+      <label>Plan type<input value={customerForm.planType} onChange={setCustomer("planType")} /></label>
+      <label>Pincode<input value={customerForm.pincode} onChange={setCustomer("pincode")} /></label>
+    </div><div className="eb-master-modal-actions"><button className="eb-btn eb-btn-light" type="button" onClick={() => setCustomerDialogOpen(false)}>Cancel</button><button className="eb-btn eb-btn-primary" type="submit" disabled={creatingCustomer}><Plus size={16} />{creatingCustomer ? "Creating..." : "Create new owner"}</button></div></form></div>}
     <section className="eb-admin-table">
       <div className="eb-admin-table-head"><div><h2>Assigned flats</h2><p>{flats.length} flat record{flats.length === 1 ? "" : "s"}</p></div><div className="eb-flat-arrears-actions"><input ref={workbookInput} type="file" accept=".xlsx" onChange={importArrearsWorkbook} hidden /><button className="eb-btn eb-btn-light" type="button" onClick={exportArrearsWorkbook} disabled={processingWorkbook}><Download size={15} />Download Excel</button><button className="eb-btn eb-btn-light" type="button" onClick={() => workbookInput.current?.click()} disabled={processingWorkbook}><Upload size={15} />Upload Excel</button><button className="eb-admin-refresh" type="button" onClick={() => loadFlats()} title="Refresh flat master"><RefreshCw size={17} /></button></div></div>
       {workbookMessage && <div className="eb-admin-user-message eb-admin-user-success">{workbookMessage}</div>}{workbookError && <div className="eb-admin-user-message eb-admin-user-error">{workbookError}</div>}
       <div className="eb-admin-ledger-filters"><label className="eb-admin-ledger-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search flat, customer or customer number" /></label></div>
-      {loading ? <div className="eb-admin-user-state">Loading flat master...</div> : error && !flats.length ? <div className="eb-admin-user-state eb-admin-user-error">{error}</div> : flats.length ? <><div className="eb-admin-user-table-wrap"><table className="eb-admin-user-table"><thead><tr><th>Flat no.</th><th>Customer</th><th>Flat type</th><th>Area</th><th>Floor / block</th><th>View</th><th>Flat amount</th><th>Additional</th><th>Arrears</th><th>Booking date</th><th>Status</th><th>Actions</th></tr></thead><tbody>{visibleFlats.map((flat) => <tr key={flat.AssignFlatID}><td><strong>{flat.UnitNo || "-"}</strong><small>ID {flat.AssignFlatID}</small></td><td><strong>{flat.CustomerName || "-"}</strong><small>{flat.CustomerNo || flat.ContactNo || flat.Mobile || "-"}</small></td><td>{flat.FlatTypeName || "-"}</td><td>{flat.Area || "-"}</td><td>{flat.FloorNo ?? flat.AssignedFloorNo ?? "-"} / {flat.BlockID ?? "-"}</td><td>{flat.FlatView || "-"}</td><td>{money(flat.FlatAmount)}</td><td>{money(flat.AdditionalAmount)}</td><td>{money(flat.arrears)}</td><td>{dateText(flat.BookingDate)}</td><td><span className="eb-admin-status">{statusText(flat.FlatStatus)}</span></td><td><div className="eb-admin-row-actions"><button className="eb-admin-row-edit" type="button" onClick={() => editFlat(flat)} disabled={saving} aria-label={`Edit flat ${flat.UnitNo || flat.AssignFlatID}`} title="Edit flat"><Pencil size={15} /></button></div></td></tr>)}</tbody></table></div><div className="eb-flat-pagination"><span>Showing {pageStart + 1} to {Math.min(pageStart + pageSize, flats.length)} of {flats.length} entries</span><div className="eb-flat-page-buttons"><button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>‹</button>{pageNumbers.map((page) => page.toString().startsWith("ellipsis") ? <span className="eb-flat-page-ellipsis" key={page}>...</span> : <button key={page} type="button" className={currentPage === page ? "eb-flat-page-active" : ""} aria-current={currentPage === page ? "page" : undefined} onClick={() => setCurrentPage(page)}>{page}</button>)}<button type="button" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>›</button></div></div></> : <div className="eb-admin-user-state">No flat records found.</div>}
+      {loading ? <div className="eb-admin-user-state">Loading flat master...</div> : error && !flats.length ? <div className="eb-admin-user-state eb-admin-user-error">{error}</div> : flats.length ? <><div className="eb-admin-user-table-wrap"><table className="eb-admin-user-table"><thead><tr><th>Flat no.</th><th>Customer</th><th>Flat type</th><th>Area</th><th>Floor / block</th><th>View</th><th>Flat amount</th><th>Additional</th><th>Arrears</th><th>Booking date</th><th>Status</th><th>Actions</th></tr></thead><tbody>{visibleFlats.map((flat) => <tr key={flat.AssignFlatID}><td><strong>{flat.UnitNo || "-"}</strong><small>ID {flat.AssignFlatID}</small></td><td><strong>{flat.CustomerName || "-"}</strong><small>{flat.CustomerNo || flat.ContactNo || flat.Mobile || "-"}</small></td><td>{flat.FlatTypeName || "-"}</td><td>{flat.Area || "-"}</td><td>{flat.FloorNo ?? flat.AssignedFloorNo ?? "-"} / {flat.BlockID ?? "-"}</td><td>{flat.FlatView || "-"}</td><td>{money(flat.FlatAmount)}</td><td>{money(flat.AdditionalAmount)}</td><td>{money(flat.arrears)}</td><td>{dateText(flat.BookingDate)}</td><td><span className="eb-admin-status">{statusText(flat.FlatStatus)}</span></td><td><div className="eb-admin-row-actions"><button className="eb-admin-row-edit" type="button" onClick={() => transferOwnership(flat)} disabled={saving} aria-label={`Transfer ownership of ${flat.UnitNo || flat.AssignFlatID}`} title="Transfer ownership"><ArrowRightLeft size={15} /></button><button className="eb-admin-row-edit" type="button" onClick={() => editFlat(flat)} disabled={saving} aria-label={`Edit flat ${flat.UnitNo || flat.AssignFlatID}`} title="Edit flat details"><Pencil size={15} /></button></div></td></tr>)}</tbody></table></div><div className="eb-flat-pagination"><span>Showing {pageStart + 1} to {Math.min(pageStart + pageSize, flats.length)} of {flats.length} entries</span><div className="eb-flat-page-buttons"><button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>‹</button>{pageNumbers.map((page) => page.toString().startsWith("ellipsis") ? <span className="eb-flat-page-ellipsis" key={page}>...</span> : <button key={page} type="button" className={currentPage === page ? "eb-flat-page-active" : ""} aria-current={currentPage === page ? "page" : undefined} onClick={() => setCurrentPage(page)}>{page}</button>)}<button type="button" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>›</button></div></div></> : <div className="eb-admin-user-state">No flat records found.</div>}
     </section>
   </div>;
 }

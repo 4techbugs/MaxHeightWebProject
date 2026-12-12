@@ -1,7 +1,6 @@
 export function calculateArrears(openingBalance, billedCharges, paidAmount) {
-  return Math.max(0, Math.round((
-    Number(openingBalance || 0) + Number(billedCharges || 0) - Number(paidAmount || 0)
-  ) * 100) / 100);
+  // Keep a negative balance when payments exceed charges; it is the customer's advance credit.
+  return Math.round((Number(openingBalance || 0) + Number(billedCharges || 0) - Number(paidAmount || 0)) * 100) / 100;
 }
 
 export function normalizeBillPayload(payload = {}) {
@@ -66,6 +65,7 @@ export function normalizeBillPayload(payload = {}) {
 
   return {
     FlatID: flatValue || "0",
+    AssignFlatID: parseIntValue(payload.assignFlatId ?? payload.AssignFlatID, 0) || null,
     CustomerID: parseIntValue(payload.CustomerID ?? 1, 1),
     BillDate: billDate,
     DueDate: dueDate,
